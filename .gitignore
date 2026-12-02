@@ -1,0 +1,29 @@
+# Build outputs & firmware images
+output/
+Build/
+Conf/
+*.fd
+*.img
+*.efi
+*.bin
+*.obj
+*.lib
+*.sys
+*.dll
+*.cat
+*.cer
+*.crt
+*.key
+*.wim
+
+# Logs & captures
+logs/
+*.log
+*.png
+*.jpg
+
+# Python & OS clutter
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
