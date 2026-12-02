@@ -429,9 +429,10 @@ This log records every verified hardware, bootloader, memory-map, driver, and bu
   - `s5710.sys` (`ACPI\EXYN5020`): Synaptics `s5710` ready (`F01=0x04/0x0d F12=0x06 mask=0x04 off=0, 2560x1600`), `GPX1/31(6)` active-low `GpioInt` enabled, **live touch input verified** (`first touch report` -> `401 reports delivered`, finger coordinates `1176,1088` → `1227,1070`).
   - `exynossd.sys` (`ACPI\EXYN5017`): `card present at boot, 124735488 blocks, 4-bit, 50000000 Hz` (~`59.5 GiB` microSD, active SCSI reads).
   - `exynosemmc.sys` (`ACPI\EXYN5007`): `eMMC ready, 30777344 blocks (15028 MiB), 8-bit` (active SCSI reads/writes).
-- **Build 27 (`1f835bad...af6`) & `exynosbtn.sys` Hardware Buttons:**
-  - Updated `Dsdt.asl` `BTNS` from `PNP0C40` to `ACPI0011` and updated `exynosdwc3.c` USB strings to `Galaxy Tab S 10.5 Windows log` / `SM-T805Y` (auto-sharing `usbipd` across UEFI and Windows).
-  - WinPE's inbox `hidinterrupt.inf` did not bind `ACPI0011` after `drvload`, so `exynosbtn.sys` (`34,320` B, KMDF 1.13 HID lower filter for `ACPI\ACPI0011` + `ACPI\PNP0C40`) was compiled, CATv2-signed, and staged into `boot.wim` (`84bac0e8...fc4be43`) ready for live button verification once charged.
+- **Build 28 (`3020f15e...4a392e`) & `exynosbtn.sys` Hardware Buttons (LIVE VERIFIED):**
+  - Restored `BTNS` to `PNP0C40` in `Dsdt.asl` (inbox `hidinterrupt.inf` pre-claimed `ACPI0011` during `wpeinit`, blocking `exynosbtn.inf` from binding) and updated `exynosdwc3.c` USB strings to `Galaxy Tab S 10.5 Windows log` / `SM-T805Y` (auto-sharing `usbipd` across UEFI and Windows).
+  - `exynosbtn.sys` (`34,320` B, KMDF 1.13 HID lower filter for `ACPI\PNP0C40`) bound cleanly and enabled all 4 GPIO edge interrupts (`GPX2(2)` Power, `GPX0/26(5)` Windows/Home, `GPX0/25(2)` Vol+, `GPX0/25(3)` Vol−). Live `OS_LOG` confirmed `down`/`up` events on every button (`exynosbtn: power down/up`, `Windows down/up`, `volume up down/up`, `volume down down/up`).
+  - **All 7/7 Windows 10 ARM32 drivers (`exynosdwc3`, `exynosgpio`, `exynosi2c`, `s5710`, `exynosbtn`, `exynossd`, `exynosemmc`) are now 100% live-verified on real SM-T805Y silicon.**
 - **Standalone Public GitHub Repository Published:**
   - Created and compile-verified `https://github.com/jmorrisson/edk2-chagalllte` (`main`, `BSD-2-Clause-Patent`) containing standalone `Exynos5420Pkg`, host tools, `PORT.md`, Windows companion patches (`halextmct` + `s5710`), and native `2560×1600` UEFI framebuffer screenshots.
 

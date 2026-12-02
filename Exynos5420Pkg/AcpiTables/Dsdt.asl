@@ -148,14 +148,13 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
     }
 
     //
-    // Hardware buttons as a Windows GPIO button device. WinPE/Win10 ARM inbox
-    // hidinterrupt.sys (hidinterrupt.inf) binds ACPI\ACPI0011 (NOT PNP0C40) and
-    // reads GpioInt resources in the order: Power, Windows (home), Vol Up, Vol Down.
-    // Power GPX2_2=18, Home GPX0_5=37, VolUp GPX0_2=26, VolDown GPX0_3=27.
+    // Hardware buttons as a Windows Button Array (exynosbtn.sys, KMDF HID
+    // lower filter under mshidkmdf): Power (GPX2_2=18), Home/Win (GPX0_5=37),
+    // VolUp (GPX0_2=26), VolDown (GPX0_3=27).
     //
     Device (BTNS)
     {
-      Name (_HID, "ACPI0011")
+      Name (_HID, "PNP0C40")
       Name (_UID, 0)
       Method (_STA, 0, NotSerialized) { Return (0x0F) }
       Name (_CRS, ResourceTemplate () {
