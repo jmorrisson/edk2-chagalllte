@@ -180,5 +180,34 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
         GpioInt (Level, ActiveLow, Exclusive, PullNone, 0, "\\_SB.GPIO") { 86 }
       })
     }
+
+    //
+    // Battery (exynosbatt.sys, MAX17050 fuel gauge on GPB0(3)/(4) bus 18 +
+    // MAX77888 charger/MUIC on GPB3(6)/(7) bus 17): GPIO B controller page.
+    //
+    Device (BAT0)
+    {
+      Name (_HID, "EXYN5008")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x14010000, 0x00001000)
+      })
+    }
+
+    //
+    // Wi-Fi (exynoswlan.sys, Broadcom BCM4354 FullMAC on dw_mmc1 SDIO):
+    // WLAN_EN = GPY7(7), SDIO = GPC1(0,1,3..6), in-band SDIO IRQ = SPI 76 (GSI 108).
+    //
+    Device (WLAN)
+    {
+      Name (_HID, "EXYN5009")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x12210000, 0x00001000)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 108 }
+      })
+    }
   }
 }

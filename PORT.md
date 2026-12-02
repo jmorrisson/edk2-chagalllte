@@ -436,6 +436,14 @@ This log records every verified hardware, bootloader, memory-map, driver, and bu
 - **Standalone Public GitHub Repository Published:**
   - Created and compile-verified `https://github.com/jmorrisson/edk2-chagalllte` (`main`, `BSD-2-Clause-Patent`) containing standalone `Exynos5420Pkg`, host tools, `PORT.md`, Windows companion patches (`halextmct` + `s5710`), and native `2560×1600` UEFI framebuffer screenshots.
 
+### Finding 35 — Build 29 Battery (`exynosbatt.sys`) & Wi-Fi (`exynoswlan.sys`) Live-Verified (`9/9` Drivers Active)
+- **Build 29 (`f6c1d22e...958a0d`):** Added `BAT0` (`EXYN5008`, `0x14010000` `0x1000`) and `WLAN` (`EXYN5009`, `0x12210000` `0x1000`, GSI `108`) to `Dsdt.asl`.
+- **Battery (`exynosbatt.sys`, `46,608` B, KMDF 1.13):**
+  - Verified live against SM-T805Y's `MAX17050` fuel gauge (`GPB0_3/4`, bus 18) and `MAX77888` charger/MUIC (`GPB3_6/7`, bus 17): `MAX17050 version 0x00ac`, `MAX77888 PMIC_ID 0x09 0x04`, `306 / 7500 mAh`, `USB cable: input limit 475 mA, charge current 480 mA, VBUS 3`, registered with `battc.sys`.
+- **Wi-Fi (`exynoswlan.sys`, `62,992` B, NDIS 6.30):**
+  - Verified live against SM-T805Y's Broadcom `BCM4354` (`dw_mmc1`, `GPY7_7` `WLAN_EN`, `GPC1` SDIO, GSI `108`): downloaded `bcmdhd_sta.bin` (`533,810` B) + `nvram_net.txt_4354_a1` (`2,740` B), `firmware wl0: Feb 27 2015 19:14:03 version 7.26.5.18 (r533009) FWID 01-dac4c31b`, `adapter ready, card interrupt on`.
+- **All `9/9` Windows 10 ARM32 drivers are now live-verified on real SM-T805Y silicon.**
+
 ---
 
 ## Artifacts, Architecture, Memory Map & Remaining TODOs
