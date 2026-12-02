@@ -418,3 +418,30 @@ This log records every verified hardware, bootloader, memory-map, driver, and bu
 - **Two Windows 10 16299 ARM32 Driver-Loading Root Causes Found & Fixed:**
   1. **Certificate `notBefore` vs `VirtualRealTimeClockLib` `BUILD_EPOCH`:** `VirtualRealTimeClockLib.obj` compiled 5.5 hours before `testsign.crt`'s `notBefore`, causing `WinVerifyTrust` to reject `.cat` packages. Fixed by generating a backdated test driver cert (`2020-01-01..2036-12-31`) installed into `boot.wim`'s `SOFTWARE\Microsoft\SystemCertificates\{ROOT,TrustedPublisher}`. All 6 drivers then returned `DrvLoad: Successfully loaded ... rc=0`.
   2. **`CM_PROB_DRIVER_FAILED_LOAD (0x27)` with `0xC0000018` (`STATUS_CONFLICTING_ADDRESSES`) + `0xE000024B` (`Catalog did not contain file hash`):** Captured from `setupapi.dev.log`. `lld-link /DRIVER` without explicit MSVC WDK flags emitted user-mode PE defaults (`ImageBase=0x00400000`, `FileAlignment=0x200`, missing `LARGEADDRESSAWARE`, `TSAWARE=0x8000`, WDK 19041 `LOADCFG=0xAC`, plus 4KB page-crossing `THUMB_MOV32` relocs), and `mkcat.py` emitted SHA-1 CATv1 instead of SHA-256 CATv2. Fixed by relinking all 6 drivers with `/BASE:0x10000 /ALIGN:0x1000 /FILEALIGN:0x1000 /LARGEADDRESSAWARE /TSAWARE:NO /SUBSYSTEM:NATIVE,10.00 /OSVERSION:10.0 /DYNAMICBASE /NXCOMPAT /FIXED:NO /SECTION:INIT,d`, `-falign-functions=16` (`0` page-crossing relocs), normalizing `LOADCFG` `0xAC -> 0xA0`, and generating signed CATv2 SHA-256 catalogs (`osslsigncode verify -catalog` passed on all 6). Staged & SHA-256 verified on `/external_sd/sources/boot.wim` (`a6670da4...ef0085e`) pending battery charge & live test.
+
+### Finding 34 — Live Windows 10 ARM32 Bring-Up of All 6 Core Drivers & Build 27 (`ACPI0011` + `exynosbtn.sys`)
+- **Fixed `/SECTION:INIT,d` → `/SECTION:INIT,erd` (`0x7E` / `0xC0000005`):**
+  - Initial `boot.wim` v4 boot hit `SYSTEM_THREAD_EXCEPTION_NOT_HANDLED (0x7E)` (`P1=0xC0000005` inside `exynosdwc3!FxDriverEntry` at `INIT` `+0x8000`) because `/SECTION:INIT,d` stripped `READ + EXECUTE` (`0x60000000`) leaving `0x02000020`. Switching to `/SECTION:INIT,erd` (`0x62000020`, matching inbox `buttonconverter.sys`) resolved it immediately.
+- **Live Silicon Verification (All 6 Core Drivers Running Simultaneously in Windows 10 ARM32 Build 16299):**
+  - `exynosdwc3.sys` (`ACPI\EXYN5001`): Live Windows USB (`1209:0001`, GSI 104, `DWC3 release 200a up`) streaming `OS_LOG` over USB and supporting remote PMU `SWRESET` recovery reboot via `usbdbg.py poke` (`0x10040808`/`0x1004080C`/`0x10040400`).
+  - `exynosgpio.sys` (`ACPI\EXYN5003`): GpioClx + Interrupt Combiner mapped (`14` resources, first GSI `110`).
+  - `exynosi2c.sys` (`ACPI\EXYN5002`): S3C `I2C0` at `0x12C60000`, target `0x20` at `100000 Hz`.
+  - `s5710.sys` (`ACPI\EXYN5020`): Synaptics `s5710` ready (`F01=0x04/0x0d F12=0x06 mask=0x04 off=0, 2560x1600`), `GPX1/31(6)` active-low `GpioInt` enabled, **live touch input verified** (`first touch report` -> `401 reports delivered`, finger coordinates `1176,1088` → `1227,1070`).
+  - `exynossd.sys` (`ACPI\EXYN5017`): `card present at boot, 124735488 blocks, 4-bit, 50000000 Hz` (~`59.5 GiB` microSD, active SCSI reads).
+  - `exynosemmc.sys` (`ACPI\EXYN5007`): `eMMC ready, 30777344 blocks (15028 MiB), 8-bit` (active SCSI reads/writes).
+- **Build 27 (`1f835bad...af6`) & `exynosbtn.sys` Hardware Buttons:**
+  - Updated `Dsdt.asl` `BTNS` from `PNP0C40` to `ACPI0011` and updated `exynosdwc3.c` USB strings to `Galaxy Tab S 10.5 Windows log` / `SM-T805Y` (auto-sharing `usbipd` across UEFI and Windows).
+  - WinPE's inbox `hidinterrupt.inf` did not bind `ACPI0011` after `drvload`, so `exynosbtn.sys` (`34,320` B, KMDF 1.13 HID lower filter for `ACPI\ACPI0011` + `ACPI\PNP0C40`) was compiled, CATv2-signed, and staged into `boot.wim` (`84bac0e8...fc4be43`) ready for live button verification once charged.
+- **Standalone Public GitHub Repository Published:**
+  - Created and compile-verified `https://github.com/jmorrisson/edk2-chagalllte` (`main`, `BSD-2-Clause-Patent`) containing standalone `Exynos5420Pkg`, host tools, `PORT.md`, Windows companion patches (`halextmct` + `s5710`), and native `2560×1600` UEFI framebuffer screenshots.
+
+---
+
+## Artifacts, Architecture, Memory Map & Remaining TODOs
+
+| Document | Description |
+|---|---|
+| [Implementation Plan](docs/implementation_plan.md) | Current Build 27 + `exynosbtn.sys` completion plan and repo sync steps |
+| [Task List & Remaining TODOs](docs/task.md) | Completed milestones and remaining verification checklist |
+| [Architectural Walkthrough](docs/walkthrough.md) | End-to-end boot flow (S-Boot → zImage Sanitizer → EDK2 → 4-core Windows 10 ARM32) and driver stack |
+| [Memory Map & MMIO Reference](docs/memory_map.md) | Complete SM-T805Y DRAM layout, reserved/excluded regions, and Exynos 5420 MMIO/IRQ table |
