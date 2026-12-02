@@ -8,6 +8,18 @@ Standalone **ARM32** EDK2 UEFI firmware (`Exynos5420Pkg`) for the **Samsung Gala
 
 ---
 
+## Screenshots (Native 2560×1600 Framebuffer Captures)
+
+| UEFI Setup & Boot Manager | UEFI Shell (`dw_mmc0` eMMC + `dw_mmc2` microSD) |
+|---|---|
+| ![UEFI Setup Menu](docs/screenshots/uefi-setup-menu.png) | ![UEFI Shell Storage](docs/screenshots/uefi-shell-storage.png) |
+
+| Build 26 ACPI 6.0 DSDT (`acpiview -s DSDT`: 0 Errors / 0 Warnings) |
+|---|
+| ![UEFI acpiview DSDT](docs/screenshots/uefi-acpiview-dsdt.png) |
+
+---
+
 ## Hardware Support Status (SM-T805Y / `chagalllte`)
 
 | Subsystem | UEFI Driver (`Exynos5420Pkg`) | Status on Real Silicon |

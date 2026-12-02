@@ -21,6 +21,8 @@ logs/
 *.log
 *.png
 *.jpg
+!docs/screenshots/*.png
+!docs/screenshots/*.jpg
 
 # Python & OS clutter
 __pycache__/
