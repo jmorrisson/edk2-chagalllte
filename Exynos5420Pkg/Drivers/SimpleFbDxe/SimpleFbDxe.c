@@ -87,8 +87,15 @@ STATIC SIMPLEFB_DEVICE_PATH  mSimpleFbDevicePath = {
   }
 };
 
-STATIC EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  mSimpleFbModeInfo;
+#define SIMPLEFB_MODE_SCALED_2X  0  // 1280x800 PixelBltOnly (2x2 pixel-doubled for large UEFI menus)
+#define SIMPLEFB_MODE_NATIVE     1  // 2560x1600 linear framebuffer (auto-selected by OS bootloaders)
+#define SIMPLEFB_MODE_COUNT      2
+
+STATIC EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  mSimpleFbModes[SIMPLEFB_MODE_COUNT];
 STATIC EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE     mSimpleFbMode;
+STATIC UINT32                                *mHwFbBase;
+STATIC UINTN                                 mHwFbSize;
+STATIC UINTN                                 mHwStride;
 
 static inline
 UINT32
@@ -155,7 +162,7 @@ SimpleFbQueryMode (
 
   ModeInfo = AllocateCopyPool (
                sizeof (EFI_GRAPHICS_OUTPUT_MODE_INFORMATION),
-               &mSimpleFbModeInfo
+               &mSimpleFbModes[ModeNumber]
                );
   if (ModeInfo == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -178,13 +185,13 @@ SimpleFbEnsureHandoff (
     mFbHandedOff = TRUE;
     LogRingHandoffFramebuffer ();
     SetMem32 (
-      (VOID *)(UINTN)This->Mode->FrameBufferBase,
-      This->Mode->FrameBufferSize,
+      (VOID *)mHwFbBase,
+      mHwFbSize,
       0xFF000000
       );
     WriteBackDataCacheRange (
-      (VOID *)(UINTN)This->Mode->FrameBufferBase,
-      This->Mode->FrameBufferSize
+      (VOID *)mHwFbBase,
+      mHwFbSize
       );
     SimpleFbTriggerRefresh ();
   }
@@ -208,19 +215,29 @@ SimpleFbSetMode (
     return EFI_UNSUPPORTED;
   }
 
+  This->Mode->Mode = ModeNumber;
+  This->Mode->Info = &mSimpleFbModes[ModeNumber];
+  if (ModeNumber == SIMPLEFB_MODE_SCALED_2X) {
+    This->Mode->FrameBufferBase = 0;
+    This->Mode->FrameBufferSize = 0;
+  } else {
+    This->Mode->FrameBufferBase = (EFI_PHYSICAL_ADDRESS)(UINTN)mHwFbBase;
+    This->Mode->FrameBufferSize = mHwFbSize;
+  }
+
   // Hand off the framebuffer from the early boot-log console to UEFI GOP cleanly
   mFbHandedOff = TRUE;
   LogRingHandoffFramebuffer ();
 
-  // Clear framebuffer to black on mode set and clean cache so FIMD1 DMA sees it
+  // Clear hardware framebuffer to black on mode set and clean cache so FIMD1 DMA sees it
   SetMem32 (
-    (VOID *)(UINTN)This->Mode->FrameBufferBase,
-    This->Mode->FrameBufferSize,
+    (VOID *)mHwFbBase,
+    mHwFbSize,
     0xFF000000
     );
   WriteBackDataCacheRange (
-    (VOID *)(UINTN)This->Mode->FrameBufferBase,
-    This->Mode->FrameBufferSize
+    (VOID *)mHwFbBase,
+    mHwFbSize
     );
   SimpleFbTriggerRefresh ();
 
@@ -256,6 +273,8 @@ SimpleFbBlt (
   EFI_STATUS  Status;
   BOOLEAN     DirtyFb;
 
+  BOOLEAN     Scaled2x;
+
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
@@ -270,10 +289,11 @@ SimpleFbBlt (
     return EFI_SUCCESS;
   }
 
-  FbBase            = (UINT32 *)(UINTN)This->Mode->FrameBufferBase;
+  FbBase            = mHwFbBase;
   ScreenWidth       = This->Mode->Info->HorizontalResolution;
   ScreenHeight      = This->Mode->Info->VerticalResolution;
-  PixelsPerScanLine = This->Mode->Info->PixelsPerScanLine;
+  PixelsPerScanLine = mHwStride;
+  Scaled2x          = (This->Mode->Mode == SIMPLEFB_MODE_SCALED_2X);
   Status            = EFI_SUCCESS;
   DirtyFb           = FALSE;
 
@@ -298,9 +318,18 @@ SimpleFbBlt (
 
       {
         UINT32  FillColor = BltPixelToFbPixel (*BltBuffer);
-        for (Row = 0; Row < Height; Row++) {
-          UINT32  *Dst = FbBase + ((DestinationY + Row) * PixelsPerScanLine) + DestinationX;
-          SetMem32 (Dst, Width * sizeof (UINT32), FillColor);
+        if (Scaled2x) {
+          for (Row = 0; Row < Height; Row++) {
+            UINT32  *Dst0 = FbBase + (((DestinationY + Row) * 2) * PixelsPerScanLine) + (DestinationX * 2);
+            UINT32  *Dst1 = Dst0 + PixelsPerScanLine;
+            SetMem32 (Dst0, Width * 2 * sizeof (UINT32), FillColor);
+            SetMem32 (Dst1, Width * 2 * sizeof (UINT32), FillColor);
+          }
+        } else {
+          for (Row = 0; Row < Height; Row++) {
+            UINT32  *Dst = FbBase + ((DestinationY + Row) * PixelsPerScanLine) + DestinationX;
+            SetMem32 (Dst, Width * sizeof (UINT32), FillColor);
+          }
         }
       }
       DirtyFb = TRUE;
@@ -315,11 +344,21 @@ SimpleFbBlt (
         break;
       }
 
-      for (Row = 0; Row < Height; Row++) {
-        UINT32                         *Src = FbBase + ((SourceY + Row) * PixelsPerScanLine) + SourceX;
-        EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Dst = BltBuffer + ((DestinationY + Row) * BltRowPixels) + DestinationX;
-        for (Col = 0; Col < Width; Col++) {
-          Dst[Col] = FbPixelToBltPixel (Src[Col]);
+      if (Scaled2x) {
+        for (Row = 0; Row < Height; Row++) {
+          UINT32                         *Src = FbBase + (((SourceY + Row) * 2) * PixelsPerScanLine) + (SourceX * 2);
+          EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Dst = BltBuffer + ((DestinationY + Row) * BltRowPixels) + DestinationX;
+          for (Col = 0; Col < Width; Col++) {
+            Dst[Col] = FbPixelToBltPixel (Src[Col * 2]);
+          }
+        }
+      } else {
+        for (Row = 0; Row < Height; Row++) {
+          UINT32                         *Src = FbBase + ((SourceY + Row) * PixelsPerScanLine) + SourceX;
+          EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Dst = BltBuffer + ((DestinationY + Row) * BltRowPixels) + DestinationX;
+          for (Col = 0; Col < Width; Col++) {
+            Dst[Col] = FbPixelToBltPixel (Src[Col]);
+          }
         }
       }
       break;
@@ -333,16 +372,31 @@ SimpleFbBlt (
         break;
       }
 
-      for (Row = 0; Row < Height; Row++) {
-        EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Src = BltBuffer + ((SourceY + Row) * BltRowPixels) + SourceX;
-        UINT32                         *Dst = FbBase + ((DestinationY + Row) * PixelsPerScanLine) + DestinationX;
-#if SIMPLEFB_SWAP_RB
-        for (Col = 0; Col < Width; Col++) {
-          Dst[Col] = BltPixelToFbPixel (Src[Col]);
+      if (Scaled2x) {
+        for (Row = 0; Row < Height; Row++) {
+          EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Src  = BltBuffer + ((SourceY + Row) * BltRowPixels) + SourceX;
+          UINT32                         *Dst0 = FbBase + (((DestinationY + Row) * 2) * PixelsPerScanLine) + (DestinationX * 2);
+          UINT32                         *Dst1 = Dst0 + PixelsPerScanLine;
+          for (Col = 0; Col < Width; Col++) {
+            UINT32  Px = BltPixelToFbPixel (Src[Col]);
+            Dst0[Col * 2]     = Px;
+            Dst0[Col * 2 + 1] = Px;
+            Dst1[Col * 2]     = Px;
+            Dst1[Col * 2 + 1] = Px;
+          }
         }
+      } else {
+        for (Row = 0; Row < Height; Row++) {
+          EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Src = BltBuffer + ((SourceY + Row) * BltRowPixels) + SourceX;
+          UINT32                         *Dst = FbBase + ((DestinationY + Row) * PixelsPerScanLine) + DestinationX;
+#if SIMPLEFB_SWAP_RB
+          for (Col = 0; Col < Width; Col++) {
+            Dst[Col] = BltPixelToFbPixel (Src[Col]);
+          }
 #else
-        CopyMem (Dst, Src, Width * sizeof (UINT32));
+          CopyMem (Dst, Src, Width * sizeof (UINT32));
 #endif
+        }
       }
       DirtyFb = TRUE;
       break;
@@ -355,18 +409,28 @@ SimpleFbBlt (
         break;
       }
 
-      if (DestinationY > SourceY) {
-        // Copy bottom-to-top to handle overlapping regions safely
-        for (Row = Height; Row > 0; Row--) {
-          UINT32  *Src = FbBase + ((SourceY + Row - 1) * PixelsPerScanLine) + SourceX;
-          UINT32  *Dst = FbBase + ((DestinationY + Row - 1) * PixelsPerScanLine) + DestinationX;
-          CopyMem (Dst, Src, Width * sizeof (UINT32));
-        }
-      } else {
-        for (Row = 0; Row < Height; Row++) {
-          UINT32  *Src = FbBase + ((SourceY + Row) * PixelsPerScanLine) + SourceX;
-          UINT32  *Dst = FbBase + ((DestinationY + Row) * PixelsPerScanLine) + DestinationX;
-          CopyMem (Dst, Src, Width * sizeof (UINT32));
+      {
+        UINTN  Scale = Scaled2x ? 2 : 1;
+        UINTN  CopyH = Height * Scale;
+        UINTN  CopyW = Width * Scale;
+        UINTN  SrcY0 = SourceY * Scale;
+        UINTN  DstY0 = DestinationY * Scale;
+        UINTN  SrcX0 = SourceX * Scale;
+        UINTN  DstX0 = DestinationX * Scale;
+
+        if (DstY0 > SrcY0) {
+          // Copy bottom-to-top to handle overlapping regions safely
+          for (Row = CopyH; Row > 0; Row--) {
+            UINT32  *Src = FbBase + ((SrcY0 + Row - 1) * PixelsPerScanLine) + SrcX0;
+            UINT32  *Dst = FbBase + ((DstY0 + Row - 1) * PixelsPerScanLine) + DstX0;
+            CopyMem (Dst, Src, CopyW * sizeof (UINT32));
+          }
+        } else {
+          for (Row = 0; Row < CopyH; Row++) {
+            UINT32  *Src = FbBase + ((SrcY0 + Row) * PixelsPerScanLine) + SrcX0;
+            UINT32  *Dst = FbBase + ((DstY0 + Row) * PixelsPerScanLine) + DstX0;
+            CopyMem (Dst, Src, CopyW * sizeof (UINT32));
+          }
         }
       }
       DirtyFb = TRUE;
@@ -378,10 +442,11 @@ SimpleFbBlt (
   }
 
   if (DirtyFb) {
+    UINTN  Scale = Scaled2x ? 2 : 1;
     // Clean only the modified scanlines so FIMD1 DMA reads coherent pixels without flushing all 16 MB
     WriteBackDataCacheRange (
-      FbBase + (DestinationY * PixelsPerScanLine),
-      Height * PixelsPerScanLine * sizeof (UINT32)
+      FbBase + ((DestinationY * Scale) * PixelsPerScanLine),
+      (Height * Scale) * PixelsPerScanLine * sizeof (UINT32)
       );
   }
 
@@ -422,23 +487,36 @@ SimpleFbDxeInitialize (
   Bpp    = FixedPcdGet32 (PcdFbBpp);
   FbSize = (UINTN)Stride * (UINTN)Height * ((UINTN)Bpp / 8);
 
-  ZeroMem (&mSimpleFbModeInfo, sizeof (mSimpleFbModeInfo));
-  mSimpleFbModeInfo.Version              = 0;
-  mSimpleFbModeInfo.HorizontalResolution = Width;
-  mSimpleFbModeInfo.VerticalResolution   = Height;
-#if SIMPLEFB_SWAP_RB
-  mSimpleFbModeInfo.PixelFormat          = PixelRedGreenBlueReserved8BitPerColor;
-#else
-  mSimpleFbModeInfo.PixelFormat          = PixelBlueGreenRedReserved8BitPerColor;
-#endif
-  mSimpleFbModeInfo.PixelsPerScanLine    = Stride;
+  mHwFbBase = (UINT32 *)(UINTN)FbBase;
+  mHwFbSize = FbSize;
+  mHwStride = Stride;
 
-  mSimpleFbMode.MaxMode         = 1;
-  mSimpleFbMode.Mode            = 0;
-  mSimpleFbMode.Info            = &mSimpleFbModeInfo;
+  ZeroMem (mSimpleFbModes, sizeof (mSimpleFbModes));
+
+  // Mode 0: 1280x800 PixelBltOnly (2x2 pixel-doubled for large, readable UEFI menus & Shell)
+  mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X].Version              = 0;
+  mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X].HorizontalResolution = Width / 2;
+  mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X].VerticalResolution   = Height / 2;
+  mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X].PixelFormat          = PixelBltOnly;
+  mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X].PixelsPerScanLine    = Width / 2;
+
+  // Mode 1: Native 2560x1600 linear framebuffer (auto-selected by OS bootloaders)
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].Version              = 0;
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].HorizontalResolution = Width;
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].VerticalResolution   = Height;
+#if SIMPLEFB_SWAP_RB
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].PixelFormat          = PixelRedGreenBlueReserved8BitPerColor;
+#else
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].PixelFormat          = PixelBlueGreenRedReserved8BitPerColor;
+#endif
+  mSimpleFbModes[SIMPLEFB_MODE_NATIVE].PixelsPerScanLine    = Stride;
+
+  mSimpleFbMode.MaxMode         = SIMPLEFB_MODE_COUNT;
+  mSimpleFbMode.Mode            = SIMPLEFB_MODE_SCALED_2X;
+  mSimpleFbMode.Info            = &mSimpleFbModes[SIMPLEFB_MODE_SCALED_2X];
   mSimpleFbMode.SizeOfInfo      = sizeof (EFI_GRAPHICS_OUTPUT_MODE_INFORMATION);
-  mSimpleFbMode.FrameBufferBase = (EFI_PHYSICAL_ADDRESS)FbBase;
-  mSimpleFbMode.FrameBufferSize = FbSize;
+  mSimpleFbMode.FrameBufferBase = 0;
+  mSimpleFbMode.FrameBufferSize = 0;
 
   // Leave early PrePi/DXE framebuffer boot log visible until GraphicsConsoleDxe calls SetMode/Blt.
   WriteBackDataCacheRange ((VOID *)(UINTN)FbBase, FbSize);
