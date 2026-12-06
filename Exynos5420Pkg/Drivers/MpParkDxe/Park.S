@@ -95,11 +95,55 @@ MpParkStart:
   str     r0, [r7, #FW_STATE]
   dsb
 
+  mov     r4, #0                        // chord hold counter (r4 held MPIDR)
+
 Park:
   ldr     r0, [r7, #MB_PROCESSOR_ID]
   cmp     r0, r10
   beq     Release
-  wfi
+
+  // VolUp (GPX0_2) + VolDown (GPX0_3) chord, both active low on GPX0DAT.
+  // This loop keeps running even after the kernel bugchecks and halts, so the
+  // recovery reset stays available exactly when the kernel-side chord
+  // (halextmct, polled from the MCT interrupt) is dead.  SWRESET is a PMU warm
+  // reset that keeps DRAM powered and refreshing, so the persistent log rings
+  // survive it without a single lost bit.
+  ldr     r0, [r6, #12]                 // GPX0DAT
+  ldr     r1, [r0]                      // r1 = live GPIO data
+  and     r2, r1, #0xC
+  cmp     r2, #0
+  addeq   r4, r4, #1                    // both held: count consecutive polls
+  movne   r4, #0
+  ldr     r2, [r6, #20]                 // CHORD_HOLD_ITERATIONS
+  cmp     r4, r2
+  blo     ChordDone
+  mov     r4, #0
+  ldr     r0, [r6, #16]                 // PMU SWRESET
+  mov     r2, #1
+  str     r2, [r0]
+  dsb
+  ldr     r3, [r7, #0x82C]              // diagnostics: reset attempts made
+  add     r3, r3, #1
+  str     r3, [r7, #0x82C]
+ChordDone:
+
+  // Diagnostics, visible in the mailbox after a dmem dump (MMU is off, so
+  // these are uncached writes): pass counter, last GPX0DAT value seen by this
+  // core, and the current chord hold counter.
+  ldr     r0, [r7, #0x820]
+  add     r0, r0, #1
+  str     r0, [r7, #0x820]
+  str     r1, [r7, #0x824]
+  str     r4, [r7, #0x828]
+
+  // Bounded delay replaces wfi: with the kernel halted nothing wakes the core,
+  // so the mailbox and the chord must be polled on every pass regardless of
+  // whether any interrupt ever arrives.
+  ldr     r2, [r6, #24]                 // PARK_DELAY_ITERATIONS
+ParkDelay:
+  subs    r2, r2, #1
+  bne     ParkDelay
+
   ldr     r0, [r8, #GICC_IAR]
   movw    r1, #0x3FF
   and     r2, r0, r1
@@ -125,7 +169,11 @@ Release:
 
   .align 2
 MpParkLiterals:
-  .long   0                             // MailboxBase
-  .long   0                             // GICC base
-  .long   0                             // GICD base
+  .long   0                             // [ 0] MailboxBase
+  .long   0                             // [ 4] GICC base
+  .long   0                             // [ 8] GICD base
+  .long   0                             // [12] GPX0DAT (volume buttons, 0x13400C04)
+  .long   0                             // [16] PMU SWRESET (0x10040400)
+  .long   0                             // [20] chord hold threshold (polls)
+  .long   0                             // [24] park delay iterations
 MpParkEnd:

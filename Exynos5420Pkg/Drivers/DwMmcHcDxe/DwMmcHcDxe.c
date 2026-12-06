@@ -38,7 +38,7 @@
 
 // Set to 1 to also use IDMAC on dw_mmc.2 (microSD); 0 uses CPU PIO at FIFO +0x200
 #define DWMMC_USE_IDMAC_FOR_SD  1
-// Set to 1 to enable strictly READ-ONLY microSD via S2MPS11 LDO13/LDO19 + GPY2(0) + GPC2
+// Set to 1 to enable the microSD slot (read/write) via S2MPS11 LDO13/LDO19 + GPY2(0) + GPC2
 #define DWMMC_ENABLE_MICROSD    1
 
 //
@@ -1064,7 +1064,7 @@ DwMmcInitMicroSdBoard (
   // Power ON slot (GPY2_0 = HIGH) and wait 20 ms for rail ramp + SD card init
   MmioOr32 (EXYNOS5420_GPY2_DAT, BIT0);
   MicroSecondDelay (20000);
-  DEBUG ((DEBUG_INFO, "DwMmcHcDxe[2]: microSD slot powered ON via GPY2(0) (strictly READ-ONLY)\n"));
+  DEBUG ((DEBUG_INFO, "DwMmcHcDxe[2]: microSD slot powered ON via GPY2(0) (read/write)\n"));
 }
 #endif
 
@@ -1114,11 +1114,9 @@ DwMmcIsReadOnly (
   IN EFI_MMC_HOST_PROTOCOL  *This
   )
 {
-  DWMMC_HOST_INSTANCE  *Instance;
-
-  Instance = DWMMC_FROM_THIS (This);
-  // Protect user's microSD card strictly read-only at every layer
-  return Instance->IsEmmc ? FALSE : TRUE;
+  // microSD is mounted read/write so the UEFI shell / tools can persist data to it
+  (VOID)This;
+  return FALSE;
 }
 
 EFI_STATUS
@@ -1244,10 +1242,6 @@ DwMmcSendCommand (
   if (!Instance->ExpectAppCmd &&
       ((CmdIndex == 17) || (CmdIndex == 18) || (CmdIndex == 24) || (CmdIndex == 25)))
   {
-    if (!Instance->IsEmmc && ((CmdIndex == 24) || (CmdIndex == 25))) {
-      return EFI_WRITE_PROTECTED;
-    }
-
     Instance->HasDeferredCmd = TRUE;
     Instance->DeferredCmd    = MmcCmd;
     Instance->DeferredArg    = Argument;
@@ -1614,12 +1608,6 @@ DwMmcWriteBlockData (
   }
 
   Instance = DWMMC_FROM_THIS (This);
-
-  if (!Instance->IsEmmc) {
-    // Hard write protection on microSD slot (dw_mmc.2)
-    Instance->HasDeferredCmd = FALSE;
-    return EFI_WRITE_PROTECTED;
-  }
 
   if (!Instance->HasDeferredCmd) {
     return DwMmcWritePio (Instance, (UINT32)Length, Buffer);

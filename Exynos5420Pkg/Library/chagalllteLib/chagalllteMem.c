@@ -108,7 +108,7 @@ CarveReservedRange (
   ResourceAttributes =
     EFI_RESOURCE_ATTRIBUTE_PRESENT |
     EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
-    EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE |
+    
     EFI_RESOURCE_ATTRIBUTE_WRITE_COMBINEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_THROUGH_CACHEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE |
@@ -181,6 +181,17 @@ ArmPlatformGetVirtualMemoryMap (
     );
 
   //
+  // Carve the first ~2 MiB (firmware bootstrap + its 36 KiB free tail) as
+  // Reserved, so the OS-visible map has no sub-8-KiB-aligned Available
+  // fragment at the very start of RAM.
+  //
+  BuildMemoryAllocationHob (
+    0x20000000,
+    0x00209000,
+    EfiReservedMemoryType
+    );
+
+  //
   // Carve out the 1 MiB USB boot log ring (0x40F00000 - 0x40FFFFFF) so DXE
   // never allocates over early PrePi/DXE debug logs streamed by UsbLogDxe.
   //
@@ -199,7 +210,7 @@ ArmPlatformGetVirtualMemoryMap (
   ResourceAttributes =
     EFI_RESOURCE_ATTRIBUTE_PRESENT |
     EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
-    EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE |
+    
     EFI_RESOURCE_ATTRIBUTE_WRITE_COMBINEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_THROUGH_CACHEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE |
@@ -213,21 +224,18 @@ ArmPlatformGetVirtualMemoryMap (
     );
 
   //
-  // Declare and reserve the S-Boot active framebuffer (0x67000000 - 0x67FFFFFF)
+  // Declare the S-Boot active framebuffer (0x67000000 - 0x67FFFFFF) as MMIO
+  // (NOT EfiReservedMemoryType) so Windows 10 15035 does not include it in
+  // MmPhysicalMemoryBlock / PFN database or reclaim portions of it as RAM.
   //
   BuildResourceDescriptorHob (
-    EFI_RESOURCE_MEMORY_RESERVED,
+    EFI_RESOURCE_MEMORY_MAPPED_IO,
     EFI_RESOURCE_ATTRIBUTE_PRESENT |
     EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
+    EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE |
     EFI_RESOURCE_ATTRIBUTE_WRITE_COMBINEABLE,
     CHAGALLLTE_FB_BASE,
     CHAGALLLTE_FB_SIZE
-    );
-
-  BuildMemoryAllocationHob (
-    CHAGALLLTE_FB_BASE,
-    CHAGALLLTE_FB_SIZE,
-    EfiReservedMemoryType
     );
 
   //
@@ -242,38 +250,33 @@ ArmPlatformGetVirtualMemoryMap (
     OS_LOG_BASE - CHAGALLLTE_HIGH_RAM_BASE
     );
 
+  //
+  // Ring + parking mailbox reserved as ONE 1 MiB-aligned block (0x9E000000 -
+  // 0x9E0FFFFF), so the kernel's 8 KiB memory-descriptor processing never sees a
+  // sub-megabyte, unaligned Reserved hole.
+  //
   BuildResourceDescriptorHob (
     EFI_RESOURCE_MEMORY_RESERVED,
-    EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
+    EFI_RESOURCE_ATTRIBUTE_PRESENT |
+    EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
+    EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
     OS_LOG_BASE,
-    OS_LOG_SIZE
+    0x00100000U
     );
-
   BuildMemoryAllocationHob (
     OS_LOG_BASE,
-    OS_LOG_SIZE,
+    0x00100000U,
     EfiReservedMemoryType
     );
 
-  BuildResourceDescriptorHob (
-    EFI_RESOURCE_MEMORY_RESERVED,
-    EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
-    CHAGALLLTE_PARK_MAILBOX_BASE,
-    CHAGALLLTE_PARK_MAILBOX_SIZE
-    );
-
-  BuildMemoryAllocationHob (
-    CHAGALLLTE_PARK_MAILBOX_BASE,
-    CHAGALLLTE_PARK_MAILBOX_SIZE,
-    EfiReservedMemoryType
-    );
-
+  //
+  // Upper System RAM (0x9E100000 - 0xDF9FFFFF), after the 1 MiB ring block.
+  //
   BuildResourceDescriptorHob (
     EFI_RESOURCE_SYSTEM_MEMORY,
     ResourceAttributes,
-    CHAGALLLTE_PARK_MAILBOX_BASE + CHAGALLLTE_PARK_MAILBOX_SIZE,
-    (CHAGALLLTE_HIGH_RAM_BASE + CHAGALLLTE_HIGH_RAM_SIZE) -
-    (CHAGALLLTE_PARK_MAILBOX_BASE + CHAGALLLTE_PARK_MAILBOX_SIZE)
+    OS_LOG_BASE + 0x00100000U,
+    (CHAGALLLTE_HIGH_RAM_BASE + CHAGALLLTE_HIGH_RAM_SIZE) - (OS_LOG_BASE + 0x00100000U)
     );
 
   VirtualMemoryTable = (ARM_MEMORY_REGION_DESCRIPTOR *)AllocatePages (

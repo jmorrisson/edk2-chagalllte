@@ -60,6 +60,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
     {
       Name (_HID, "EXYN5001")
       Name (_UID, 0)
+      Name (_CCA, 0)   // non-coherent DMA: DWC3 does not snoop CPU caches
       Method (_STA, 0, NotSerialized) { Return (0x0F) }
       Name (_CRS, ResourceTemplate () {
         Memory32Fixed (ReadWrite, 0x12000000, 0x00010000)
@@ -75,6 +76,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
     {
       Name (_HID, "EXYN5007")
       Name (_UID, 0)
+      Name (_CCA, 0)   // non-coherent DMA: DWMMC IDMAC does not snoop CPU caches
       Method (_STA, 0, NotSerialized) { Return (0x0F) }
       Name (_CRS, ResourceTemplate () {
         Memory32Fixed (ReadWrite, 0x12200000, 0x00002000)
@@ -90,6 +92,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
     {
       Name (_HID, "EXYN5017")
       Name (_UID, 0)
+      Name (_CCA, 0)   // non-coherent DMA: DWMMC IDMAC does not snoop CPU caches
       Method (_STA, 0, NotSerialized) { Return (0x0F) }
       Name (_CRS, ResourceTemplate () {
         Memory32Fixed (ReadWrite, 0x12220000, 0x00002000)
@@ -203,10 +206,133 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "SAMSNG", "CHAGALL ", 0x20261226)
     {
       Name (_HID, "EXYN5009")
       Name (_UID, 0)
+      Name (_CCA, 0)   // non-coherent DMA: DWMMC SDIO does not snoop CPU caches
       Method (_STA, 0, NotSerialized) { Return (0x0F) }
       Name (_CRS, ResourceTemplate () {
         Memory32Fixed (ReadWrite, 0x12210000, 0x00001000)
         Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 108 }
+      })
+    }
+
+    //
+    // UART0 (exynosuart.sys, SerCx2 PIO): Broadcom Bluetooth HCI transport,
+    // GPA0(0..3), SPI 51 = GSI 83.
+    //
+    Device (UAR0)
+    {
+      Name (_HID, "EXYN5011")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x12C00000, 0x00000100)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 83 }
+      })
+    }
+
+    //
+    // Bluetooth (exynosbt.sys, Broadcom BCM4354/BCM4350-family on UART0):
+    // BT_EN = GPG0(7) (pin 47), BT_WAKE = GPX3(2) (pin 10),
+    // HOST_WAKE = GPX2(1) (pin 17, PullNone).
+    //
+    Device (BTH0)
+    {
+      Name (_HID, "EXYN5012")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        UartSerialBus (115200, DataBitsEight, StopBitsOne, 0xC0, LittleEndian, ParityTypeNone,
+                       FlowControlHardware, 0x100, 0x100, "\\_SB.UAR0", 0, ResourceConsumer, , )
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionOutputOnly, "\\_SB.GPIO") { 47 }
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionOutputOnly, "\\_SB.GPIO") { 10 }
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionInputOnly, "\\_SB.GPIO") { 17 }
+      })
+    }
+
+    //
+    // SPI2 controller (exynosspi.sys, SpbCx): Wolfson WM5102 audio codec bus.
+    //
+    Device (SPI2)
+    {
+      Name (_HID, "EXYN500A")
+      Name (_UID, 2)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x12D40000, 0x00000100)
+      })
+    }
+
+    //
+    // Audio (exynosaudio.sys, PortCls WaveRT): Wolfson WM5102 on SPI2 (CS 0) +
+    // Exynos I2S0 (0x03830000, audio clocks 0x03810000, GPZ 0x03860000, GSI 147),
+    // SM-T805Y GPIOs verified via debugfs: LDOENA GPG0(1) = pin 41,
+    // /RESET GPG0(6) = pin 46 (NOT GPJ4(0)=48 which is PSR_TE!),
+    // MAINMIC_BIAS GPY7(6) = pin 62, CODEC_IRQ GPX2(5) = pin 21.
+    //
+    Device (AUDI)
+    {
+      Name (_HID, "EXYN500B")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x03830000, 0x00000100)   // I2S0
+        Memory32Fixed (ReadWrite, 0x03810000, 0x00000100)   // audio subsystem clocks
+        Memory32Fixed (ReadWrite, 0x03860000, 0x00000100)   // GPZ
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 147 }
+        SpiSerialBus (0, PolarityLow, FourWireMode, 8, ControllerInitiated, 6000000, ClockPolarityLow,
+                      ClockPhaseFirst, "\\_SB.SPI2", 0, ResourceConsumer)
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionOutputOnly, "\\_SB.GPIO") { 41 }   // LDOENA GPG0(1)
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionOutputOnly, "\\_SB.GPIO") { 46 }   // /RESET GPG0(6)
+        GpioIo (Exclusive, PullNone, 0, 0, IoRestrictionOutputOnly, "\\_SB.GPIO") { 62 }   // MAINMIC_BIAS
+        GpioInt (Level, ActiveHigh, Exclusive, PullNone, 0, "\\_SB.GPIO") { 21 }
+      })
+    }
+
+    //
+    // USB 2.0 Host EHCI + HSIC0/HSIC1 (Windows inbox usbehci.sys, ACPI\PNP0D20):
+    // Exynos 5420 EHCI at 0x12110000, SPI 71 = GSI 103. Connects to Intel XMM7160
+    // LTE baseband over HSIC; UEFI UsbFnDxe/Board.c initializes CLK_USBH20 and
+    // USB2/HSIC PHY (0x12130000).
+    //
+    Device (EHC0)
+    {
+      Name (_HID, "PNP0D20")
+      Name (_UID, 0)
+      Name (_CCA, 0)   // non-coherent DMA
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x12110000, 0x00000100)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 103 }
+      })
+    }
+
+    //
+    // ARM Mali-T628 MP6 GPU (Midgard v4, exynosgpu.sys, ACPI\EXYN5013):
+    // 0x11800000 (0x5000), Job GSI 251, MMU GSI 106, GPU GSI 149.
+    //
+    Device (GPU0)
+    {
+      Name (_HID, "EXYN5013")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, 0x11800000, 0x00005000)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 251 }   // job
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 106 }   // MMU
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 149 }   // GPU
+      })
+    }
+
+    //
+    // FIMD1 Display + WDDM 1.2 Adapter (exynoswddm.sys, ACPI\EXYN5010):
+    // Frame VSync interrupt via combiner group 18 input 5 (SPI 18 = GSI 50).
+    //
+    Device (DISP)
+    {
+      Name (_HID, "EXYN5010")
+      Name (_UID, 0)
+      Method (_STA, 0, NotSerialized) { Return (0x0F) }
+      Name (_CRS, ResourceTemplate () {
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 50 }
       })
     }
   }

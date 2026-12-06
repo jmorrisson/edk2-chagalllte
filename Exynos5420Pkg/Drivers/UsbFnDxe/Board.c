@@ -33,12 +33,28 @@
 #define DIV_FSYS0_USBDRD30_MASK  (0xFu << 24)
 #define DIV_FSYS0_USBPHY30_MASK  (0xFu << 16)
 #define GATE_IP_FSYS_USBDRD30_0  ((1u << 19) | (1u << 25))
+#define GATE_IP_FSYS_USBH20      (1u << 18)
 
 //
-// PMU: DRD0 PHY isolation (regs-pmu.h EXYNOS5_USBDEV_PHY_CONTROL).
+// PMU: DRD0 + USB20 Host PHY isolation (regs-pmu.h).
 //
 #define PMU_USBDEV_PHY_CONTROL   0x10040704
+#define PMU_USBHOST_PHY_CONTROL  0x1004070C
 #define PMU_PHY_ENABLE           (1u << 0)
+
+//
+// USB 2.0 Host / HSIC PHY (0x12130000) + EHCI (0x12110000) registers
+// (Linux drivers/phy/samsung/phy-exynos5250-usb2.c, Exynos 5420).
+//
+#define USB2_PHY_BASE            0x12130000
+#define USB2_EHCI_BASE           0x12110000
+#define U2P(x)                   (USB2_PHY_BASE + (x))
+#define U2P_HOSTPHYCTRL0         0x00
+#define U2P_HSICPHYCTRL1         0x10
+#define U2P_HSICPHYCTRL2         0x20
+#define U2P_HOSTEHCICTRL         0x30
+#define U2P_HOSTOHCICTRL         0x34
+#define U2P_USBOTGSYS            0x38
 
 //
 // DRD PHY registers (regs-usb3-drd-phy.h).
@@ -142,6 +158,46 @@ UsbBoardPhyInit (
   gBS->Stall (10);
   Reg &= ~CLKRST_PORTRESET;
   MmioWrite32 (PHY (PHY_CLKRST), Reg);
+
+  //
+  // Also bring up USB 2.0 Host EHCI (0x12110000) + HSIC0/HSIC1 PHY (0x12130000)
+  // so Windows inbox usbehci.sys (ACPI\PNP0D20) can enumerate the XMM7160 modem.
+  //
+  MmioOr32 (CLK_GATE_IP_FSYS, GATE_IP_FSYS_USBH20);
+  MmioWrite32 (PMU_USBHOST_PHY_CONTROL, PMU_PHY_ENABLE);
+
+  Reg = MmioRead32 (U2P (U2P_HOSTPHYCTRL0));
+  Reg &= ~(0x7u << 16);
+  Reg |= (CLKSEL_24M << 16);
+  Reg &= ~((1u << 31) | (1u << 6) | (1u << 5) | (1u << 4) | (1u << 0));
+  Reg |= ((1u << 9) | (1u << 2) | (1u << 1));
+  MmioWrite32 (U2P (U2P_HOSTPHYCTRL0), Reg);
+  gBS->Stall (10);
+  Reg &= ~((1u << 2) | (1u << 1));
+  MmioWrite32 (U2P (U2P_HOSTPHYCTRL0), Reg);
+
+  Reg = MmioRead32 (U2P (U2P_USBOTGSYS));
+  Reg &= ~((0x3u << 9) | (0x7u << 4) | (1u << 3) | (1u << 1) | (1u << 0));
+  Reg |= ((0x2u << 9) | (CLKSEL_24M << 4) | (1u << 14) | (1u << 13) | (1u << 12) | (1u << 2));
+  MmioWrite32 (U2P (U2P_USBOTGSYS), Reg);
+  gBS->Stall (10);
+  Reg &= ~((1u << 14) | (1u << 13) | (1u << 12));
+  MmioWrite32 (U2P (U2P_USBOTGSYS), Reg);
+
+  Reg = (0x24u << 16) | (0x2u << 23) | (1u << 0);   // REFCLKDIV_12 | REFCLKSEL_DEFAULT | PHYSWRST
+  MmioWrite32 (U2P (U2P_HSICPHYCTRL1), Reg);
+  MmioWrite32 (U2P (U2P_HSICPHYCTRL2), Reg);
+  gBS->Stall (10);
+  Reg &= ~(1u << 0);
+  MmioWrite32 (U2P (U2P_HSICPHYCTRL1), Reg);
+  MmioWrite32 (U2P (U2P_HSICPHYCTRL2), Reg);
+  gBS->Stall (80);
+
+  MmioOr32 (U2P (U2P_HOSTEHCICTRL), (1u << 29) | (1u << 28) | (1u << 27) | (1u << 26));
+  MmioOr32 (U2P (U2P_HOSTOHCICTRL), (1u << 3));
+
+  DEBUG ((DEBUG_INFO, "UsbFn: EHCI 0x12110000 CAP=0x%08x HCS=0x%08x\n",
+          MmioRead32 (USB2_EHCI_BASE + 0x00), MmioRead32 (USB2_EHCI_BASE + 0x04)));
 }
 
 /**

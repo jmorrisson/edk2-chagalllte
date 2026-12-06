@@ -300,7 +300,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|1600
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|320
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|84
-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|5
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|12
 
 ################################################################################
 #
@@ -348,6 +348,9 @@
   # Hardware-Reduced ACPI 6.0 Stack (FADT, CSRT, DSDT + dynamic SMP MADT)
   #
   MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
+  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+  Exynos5420Pkg/Drivers/CpuFreqDxe/CpuFreqDxe.inf
+  Exynos5420Pkg/Drivers/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
   MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf
   Exynos5420Pkg/AcpiTables/AcpiTables.inf
   Exynos5420Pkg/Drivers/MpParkDxe/MpParkDxe.inf

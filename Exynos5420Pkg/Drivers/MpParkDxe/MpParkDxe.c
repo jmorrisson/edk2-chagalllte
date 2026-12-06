@@ -50,6 +50,23 @@
 #define FW_SCTLR            0x814U
 #define FW_STATE_PARKED     1U
 
+// Diagnostic switch: when 0, the MADT is published with only the boot CPU, so
+// Windows never attempts AP startup at all, while the secondaries are still
+// brought up and parked (the recovery chord in Park.S keeps working).  This
+// isolates "15035 dies during KeStartAllProcessors" from "15035 dies in Mm
+// earlier"; set back to 1 to restore 4-core operation.
+#define PUBLISH_PARKED_CPUS 1
+
+// Recovery chord, polled from the park loop (Park.S): VolUp + VolDown are
+// GPX0_2/GPX0_3, active low on GPX0DAT.  Unlike the halextmct chord this one
+// stays alive after the kernel bugchecks and halts, and the SWRESET it raises
+// is a PMU warm reset that keeps DRAM refreshing, so the persistent log rings
+// survive it without a single lost bit.
+#define CHAGALLLTE_GPIO_GPX0_DAT   0x13400C04U
+#define CHAGALLLTE_PMU_SWRESET     0x10040400U
+#define CHORD_HOLD_ITERATIONS      30U       // ~2-4 s at the observed ~10-15 polls/s
+#define PARK_DELAY_ITERATIONS      0x40000U  // uncached-fetch pace: ~50-100 ms per pass
+
 extern UINT8  MpParkStart[];
 extern UINT8  MpParkLiterals[];
 extern UINT8  MpParkEnd[];
@@ -217,6 +234,7 @@ InstallMadt (
   // Boot CPU first, then each successfully parked secondary core
   Count = 0;
   SetGicc (&Madt.Gicc[Count++], BootGicId, Mpidr, (UINTN)(Mpidr & 0x3ULL), MailboxBase);
+#if PUBLISH_PARKED_CPUS
   for (Core = 0; Core < MAX_CORES; Core++) {
     if (Parked[Core]) {
       SetGicc (
@@ -228,6 +246,10 @@ InstallMadt (
         );
     }
   }
+#else
+  (VOID)Parked;
+  (VOID)Core;
+#endif
 
   // Place GICD immediately after the final GICC entry
   {
@@ -319,6 +341,10 @@ MpParkDxeInitialize (
   Literals[0] = (UINT32)MailboxBase;
   Literals[1] = GiccBase;
   Literals[2] = GicdBase;
+  Literals[3] = CHAGALLLTE_GPIO_GPX0_DAT;
+  Literals[4] = CHAGALLLTE_PMU_SWRESET;
+  Literals[5] = CHORD_HOLD_ITERATIONS;
+  Literals[6] = PARK_DELAY_ITERATIONS;
 
   // Flush code + mailboxes to PoC so caches-off secondary cores see them
   WriteBackInvalidateDataCacheRange ((VOID *)Code, SIZE_4KB * (1 + MAX_CORES));
