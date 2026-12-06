@@ -1,4 +1,4 @@
-# edk2-chagalllte — Standalone ARM32 EDK2 UEFI for Samsung Galaxy Tab S 10.5 LTE (`SM-T805Y`)
+# [WIP] edk2-chagalllte — Standalone ARM32 EDK2 UEFI for Samsung Galaxy Tab S 10.5 LTE (`SM-T805Y`)
 
 Standalone **ARM32** EDK2 UEFI firmware (`Exynos5420Pkg`) for the **Samsung Galaxy Tab S 10.5 LTE** (`SM-T805Y` / `chagalllte`, Exynos 5420 octa-core big.LITTLE, 4× Cortex-A15 + 4× Cortex-A7, 2560×1600 Super AMOLED).
 
