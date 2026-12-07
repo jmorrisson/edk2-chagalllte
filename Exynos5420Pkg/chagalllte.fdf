@@ -117,6 +117,7 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
   INF MdeModulePkg/Application/UiApp/UiApp.inf
+  INF Exynos5420Pkg/Applications/ChagallUiApp/ChagallUiApp.inf
   INF ShellPkg/Application/Shell/Shell.inf
   INF Exynos5420Pkg/Applications/BootArmTest/BootArmTest.inf
 

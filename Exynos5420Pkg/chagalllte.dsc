@@ -260,7 +260,8 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Exynos5420Pkg (SM-T805Y / chagalllte)"
-  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x21, 0xaa, 0x2c, 0x46, 0x14, 0x76, 0x03, 0x45, 0x83, 0x6e, 0x8a, 0xb6, 0xf4, 0x66, 0x23, 0x31 }
+  # Boot straight into ChagallUiApp (5420D00D-A025-4E81-9F10-434841475549)
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x0d, 0xd0, 0x20, 0x54, 0x25, 0xa0, 0x81, 0x4e, 0x9f, 0x10, 0x43, 0x48, 0x41, 0x47, 0x55, 0x49 }
   gArmTokenSpaceGuid.PcdUefiShellDefaultBootEnable|TRUE
 
   #
@@ -425,3 +426,4 @@
   # Standalone ARM32 Windows Readiness Diagnostic (also exported as output\BOOTARM.EFI)
   #
   Exynos5420Pkg/Applications/BootArmTest/BootArmTest.inf
+  Exynos5420Pkg/Applications/ChagallUiApp/ChagallUiApp.inf
