@@ -8,6 +8,10 @@ Standalone **ARM32** EDK2 UEFI firmware (`Exynos5420Pkg`) for the **Samsung Gala
 
 ## Screenshots (Native 2560×1600 Framebuffer Captures)
 
+| Custom UEFI Easy Mode Dashboard (`ChagallUiApp`) |
+|---|
+| ![ChagallUiApp Easy Mode Dashboard](docs/screenshots/uefi-chagall-dashboard.png) |
+
 | UEFI Setup & Boot Manager | UEFI Shell (`dw_mmc0` eMMC + `dw_mmc2` microSD) |
 |---|---|
 | ![UEFI Setup Menu](docs/screenshots/uefi-setup-menu.png) | ![UEFI Shell Storage](docs/screenshots/uefi-shell-storage.png) |
@@ -34,6 +38,7 @@ Standalone **ARM32** EDK2 UEFI firmware (`Exynos5420Pkg`) for the **Samsung Gala
 | **Touchscreen (Synaptics `s5710`)** | `TouchDxe` (`I2C0 0x20`, `GPX1_6`, `LDO24/LDO32`) | ✅ Verified — `EFI_ABSOLUTE_POINTER_PROTOCOL` + UEFI Setup touch navigation |
 | **Hardware Buttons** | `KeypadDxe` (`GPX0_2/3/5`, `GPX2_2`) | ✅ Verified — VolUp / VolDown / Home / Power navigation in UEFI |
 | **Live USB Debug & Log (`1209:0001`)** | `UsbFnDxe` (`DWC3 0x12000000`) + `UsbLogDxe` | ✅ Verified — live RAM log streaming, peek/poke/dump, reboot (`normal`/`recovery`/`download`), Shell input, FAT file transfer |
+| **Custom UEFI Dashboard** | `ChagallUiApp` (GOP 2D + TMU + HSI2C3 + `LOG_RING`) | ✅ Verified — live CPU/LPDDR3 clocks, 4-core bars, VDD_ARM voltage, red/cyan CPU & GPU thermal graphs, eMMC read speed, live verbose log console, and Boot Sequence (Windows 10 / postmarketOS / TWRP / Shell) |
 | **Power / Reset** | `ExynosResetLib` | ✅ Verified — PMU warm / recovery / download reboot; persistent log ring at `0x9E000000` |
 
 ---
