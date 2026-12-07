@@ -287,19 +287,21 @@
   gEmbeddedTokenSpaceGuid.PcdMemoryTypeEfiBootServicesData|20000
   gEmbeddedTokenSpaceGuid.PcdMemoryTypeEfiLoaderCode|20
   gEmbeddedTokenSpaceGuid.PcdMemoryTypeEfiLoaderData|0
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"EDK2-chagalllte 0.1"
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Exynos5420Pkg"
 
 [PcdsDynamicDefault.common]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableBase64|0
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwWorkingBase64|0
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareBase64|0
-  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|2560
-  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution|1600
-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|320
-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow|84
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution|2560
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|1600
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|320
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|84
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|1280
+  gEfiMdeModulePkgTokenSpaceGuid.PcdVideoVerticalResolution|800
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|160
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow|42
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution|1280
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|800
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|160
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|42
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|12
 
 ################################################################################

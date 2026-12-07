@@ -17,6 +17,7 @@
 
 #include <PiDxe.h>
 #include <Guid/ConsoleInDevice.h>
+#include <Guid/EventGroup.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
@@ -96,6 +97,7 @@ STATIC UINTN          mQueueHead  = 0;
 STATIC UINTN          mQueueTail  = 0;
 STATIC UINTN          mQueueCount = 0;
 STATIC EFI_EVENT      mPollTimerEvent = NULL;
+STATIC EFI_HANDLE     mKeypadHandle   = NULL;
 STATIC LIST_ENTRY     mNotifyList;
 
 STATIC EFI_SIMPLE_TEXT_INPUT_PROTOCOL     mSimpleTextIn;
@@ -135,8 +137,10 @@ EnqueueKey (
   KEYPAD_NOTIFY_ENTRY  *Entry;
 
   ZeroMem (&KeyData, sizeof (KeyData));
-  KeyData.Key.ScanCode    = ScanCode;
-  KeyData.Key.UnicodeChar = UnicodeChar;
+  KeyData.Key.ScanCode            = ScanCode;
+  KeyData.Key.UnicodeChar         = UnicodeChar;
+  KeyData.KeyState.KeyShiftState  = EFI_SHIFT_STATE_VALID;
+  KeyData.KeyState.KeyToggleState = 0;
 
   // Dispatch any registered SimpleTextInEx callbacks
   for (Link = GetFirstNode (&mNotifyList);
@@ -403,6 +407,22 @@ KeypadUnregisterKeyNotify (
   return EFI_INVALID_PARAMETER;
 }
 
+STATIC
+VOID
+EFIAPI
+KeypadOnEndOfDxe (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  gBS->CloseEvent (Event);
+  if (mKeypadHandle != NULL) {
+    // Bind KeypadDxe into ConSplitterDxe before BdsDxe starts the boot countdown
+    // so Power (SCAN_ESC) works at "Press ESCAPE for boot options".
+    gBS->ConnectController (mKeypadHandle, NULL, NULL, TRUE);
+  }
+}
+
 /**
   Driver Entry Point: Start 50ms GPIO keypad polling timer and install protocols.
 **/
@@ -414,7 +434,7 @@ KeypadDxeInitialize (
   )
 {
   EFI_STATUS  Status;
-  EFI_HANDLE  Handle;
+  EFI_EVENT   EndOfDxeEvent;
 
   InitializeListHead (&mNotifyList);
 
@@ -469,9 +489,9 @@ KeypadDxeInitialize (
     return Status;
   }
 
-  Handle = NULL;
+  mKeypadHandle = NULL;
   Status = gBS->InstallMultipleProtocolInterfaces (
-                  &Handle,
+                  &mKeypadHandle,
                   &gEfiDevicePathProtocolGuid,
                   &mKeypadDevicePath,
                   &gEfiConsoleInDeviceGuid,
@@ -486,6 +506,15 @@ KeypadDxeInitialize (
     DEBUG ((DEBUG_ERROR, "KeypadDxe: Failed to install protocols: %r\n", Status));
     return Status;
   }
+
+  gBS->CreateEventEx (
+         EVT_NOTIFY_SIGNAL,
+         TPL_CALLBACK,
+         KeypadOnEndOfDxe,
+         NULL,
+         &gEfiEndOfDxeEventGroupGuid,
+         &EndOfDxeEvent
+         );
 
   DEBUG ((DEBUG_INFO, "KeypadDxe: Initialized 50ms GPIO keypad (GPX0_2/3/5, GPX2_2)\n"));
   return EFI_SUCCESS;

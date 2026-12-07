@@ -39,6 +39,7 @@
 
 [Guids]
   gEfiConsoleInDeviceGuid            ## PRODUCES
+  gEfiEndOfDxeEventGroupGuid         ## CONSUMES
 
 [FixedPcd]
   gExynosPkgTokenSpaceGuid.PcdWakeupGpioBaseAddress
