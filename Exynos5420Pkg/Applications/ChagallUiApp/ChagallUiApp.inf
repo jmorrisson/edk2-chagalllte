@@ -39,6 +39,7 @@
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gEfiAbsolutePointerProtocolGuid
   gEfiBlockIoProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiSimpleFileSystemProtocolGuid

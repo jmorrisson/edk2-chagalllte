@@ -27,6 +27,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
+#include <Protocol/AbsolutePointer.h>
 #include <Protocol/BlockIo.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/LoadedImage.h>
@@ -158,7 +159,7 @@ STATIC CONST CHAR8  *mBootLabels[BOOT_ITEM_COUNT] = {
 };
 
 STATIC CONST CHAR8  *mBootSubs[BOOT_ITEM_COUNT] = {
-  "\\EFI\\Microsoft\\Boot\\bootarm.efi",
+  "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
   "\\EFI\\pmos\\systemd-bootarm.efi",
   "Reboot into TWRP (PMU mode 4)",
   "Return to interactive shell",
@@ -1390,21 +1391,29 @@ UefiMain (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
-  EFI_STATUS                    Status;
-  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
-  CANVAS                        Canvas;
-  TELEMETRY                     Tel;
-  BOOT_MENU_ITEM                Selected;
-  EFI_INPUT_KEY                 Key;
-  UINTN                         Tick;
-  BOOLEAN                       Running;
-  CHAR8                         Banner[80];
+  EFI_STATUS                       Status;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL     *Gop;
+  EFI_ABSOLUTE_POINTER_PROTOCOL    *Touch;
+  EFI_ABSOLUTE_POINTER_STATE       TouchState;
+  BOOLEAN                          WasTouching;
+  CANVAS                           Canvas;
+  TELEMETRY                        Tel;
+  BOOT_MENU_ITEM                   Selected;
+  EFI_INPUT_KEY                    Key;
+  UINTN                            Tick;
+  BOOLEAN                          Running;
+  BOOLEAN                          Activate;
+  CHAR8                            Banner[80];
 
   Status = gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
   if (EFI_ERROR (Status) || (Gop == NULL)) {
     Print (L"ChagallUiApp: GOP not found (%r)\n", Status);
     return Status;
   }
+
+  Touch = NULL;
+  gBS->LocateProtocol (&gEfiAbsolutePointerProtocolGuid, NULL, (VOID **)&Touch);
+  WasTouching = FALSE;
 
   // Prefer Mode 0 (1280x800 2x-scaled on SM-T805Y)
   if ((Gop->Mode->Mode != 0U) && (Gop->Mode->MaxMode > 0U)) {
@@ -1444,6 +1453,59 @@ UefiMain (
          );
 
   while (Running) {
+    Activate = FALSE;
+
+    // 1. Poll Touchscreen (EFI_ABSOLUTE_POINTER_PROTOCOL)
+    if (Touch != NULL) {
+      EFI_STATUS  TStatus;
+      TStatus = Touch->GetState (Touch, &TouchState);
+      if (!EFI_ERROR (TStatus)) {
+        BOOLEAN  Touching;
+        Touching = ((TouchState.ActiveButtons & EFI_ABSP_TouchActive) != 0U);
+        if (Touching && !WasTouching &&
+            (Touch->Mode != NULL) &&
+            (Touch->Mode->AbsoluteMaxX > 0ULL) &&
+            (Touch->Mode->AbsoluteMaxY > 0ULL))
+        {
+          INT32  Tx;
+          INT32  Ty;
+          INT32  Idx;
+          INT32  RowY;
+          BOOLEAN Hit;
+
+          Tx  = (INT32)((TouchState.CurrentX * (UINT64)Canvas.Width) / Touch->Mode->AbsoluteMaxX);
+          Ty  = (INT32)((TouchState.CurrentY * (UINT64)Canvas.Height) / Touch->Mode->AbsoluteMaxY);
+          Hit = FALSE;
+
+          if ((Tx >= 940) && (Tx <= 1264)) {
+            for (Idx = 0; Idx < BOOT_ITEM_COUNT; Idx++) {
+              RowY = 390 + Idx * 54;
+              if ((Ty >= RowY) && (Ty <= RowY + 50)) {
+                Selected  = (BOOT_MENU_ITEM)Idx;
+                Banner[0] = '\0';
+                RenderDashboard (&Canvas, &Tel, Selected, Banner);
+                Gop->Blt (Gop, Canvas.Fb, EfiBltBufferToVideo, 0, 0, 0, 0, Canvas.Width, Canvas.Height, 0);
+                Activate = TRUE;
+                Hit      = TRUE;
+                break;
+              }
+            }
+          }
+
+          if (!Hit) {
+            AsciiSPrint (Banner, sizeof (Banner), "TOUCH (%d, %d) - TAP A BOOT SEQUENCE ITEM", Tx, Ty);
+            RenderDashboard (&Canvas, &Tel, Selected, Banner);
+            Gop->Blt (Gop, Canvas.Fb, EfiBltBufferToVideo, 0, 0, 0, 0, Canvas.Width, Canvas.Height, 0);
+          }
+        }
+
+        WasTouching = Touching;
+      } else {
+        WasTouching = FALSE;
+      }
+    }
+
+    // 2. Poll Hardware Buttons / USB Keyboard (SimpleTextIn)
     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
     if (!EFI_ERROR (Status)) {
       Banner[0] = '\0';
@@ -1454,48 +1516,64 @@ UefiMain (
       } else if (Key.ScanCode == SCAN_ESC) {
         Running = FALSE;
       } else if ((Key.UnicodeChar == CHAR_CARRIAGE_RETURN) || (Key.UnicodeChar == L' ')) {
-        switch (Selected) {
-          case BOOT_WIN10:
+        Activate = TRUE;
+      }
+
+      if (Running && !Activate) {
+        SampleTelemetry (&Tel);
+        RenderDashboard (&Canvas, &Tel, Selected, Banner);
+        Gop->Blt (Gop, Canvas.Fb, EfiBltBufferToVideo, 0, 0, 0, 0, Canvas.Width, Canvas.Height, 0);
+      }
+    }
+
+    if (Activate && Running) {
+      switch (Selected) {
+        case BOOT_WIN10:
+          Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi");
+          if (EFI_ERROR (Status)) {
             Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\Microsoft\\Boot\\bootarm.efi");
-            if (EFI_ERROR (Status)) {
-              AsciiSPrint (Banner, sizeof (Banner), "Windows 10 bootarm.efi not found (%r)", Status);
-            }
-            break;
+          }
+          if (EFI_ERROR (Status)) {
+            Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\BOOT\\BOOTARM.EFI");
+          }
+          if (EFI_ERROR (Status)) {
+            AsciiSPrint (Banner, sizeof (Banner), "Windows 10 bootmgfw.efi not found (%r)", Status);
+          }
+          break;
 
-          case BOOT_PMOS:
-            Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\pmos\\systemd-bootarm.efi");
-            if (EFI_ERROR (Status)) {
-              Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\pmos\\bootarm.efi");
-            }
-            if (EFI_ERROR (Status)) {
-              AsciiSPrint (Banner, sizeof (Banner), "postmarketOS EFI loader not found (%r)", Status);
-            }
-            break;
+        case BOOT_PMOS:
+          Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\pmos\\systemd-bootarm.efi");
+          if (EFI_ERROR (Status)) {
+            Status = LaunchEfiByPath (ImageHandle, L"\\EFI\\pmos\\bootarm.efi");
+          }
+          if (EFI_ERROR (Status)) {
+            AsciiSPrint (Banner, sizeof (Banner), "postmarketOS EFI loader not found (%r)", Status);
+          }
+          break;
 
-          case BOOT_TWRP:
-            gRT->ResetSystem (
-                   EfiResetPlatformSpecific,
-                   EFI_SUCCESS,
-                   sizeof (L"recovery"),
-                   L"recovery"
-                   );
-            break;
+        case BOOT_TWRP:
+          gRT->ResetSystem (
+                 EfiResetPlatformSpecific,
+                 EFI_SUCCESS,
+                 sizeof (L"recovery"),
+                 L"recovery"
+                 );
+          break;
 
-          case BOOT_SHELL:
-            Running = FALSE;
-            break;
+        case BOOT_SHELL:
+          Running = FALSE;
+          break;
 
-          case BOOT_REBOOT:
-            gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
-            break;
+        case BOOT_REBOOT:
+          gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+          break;
 
-          case BOOT_SHUTDOWN:
-            gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
-            break;
+        case BOOT_SHUTDOWN:
+          gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
+          break;
 
-          default:
-            break;
-        }
+        default:
+          break;
       }
 
       if (Running) {
@@ -1503,7 +1581,7 @@ UefiMain (
         RenderDashboard (&Canvas, &Tel, Selected, Banner);
         Gop->Blt (Gop, Canvas.Fb, EfiBltBufferToVideo, 0, 0, 0, 0, Canvas.Width, Canvas.Height, 0);
       }
-    } else {
+    } else if (Running && EFI_ERROR (Status)) {
       gBS->Stall (50000); // 50 ms
       Tick++;
       if ((Tick % 10U) == 0U) {
@@ -1516,5 +1594,6 @@ UefiMain (
   }
 
   FreePool (Canvas.Fb);
+  gST->ConOut->ClearScreen (gST->ConOut);
   return EFI_SUCCESS;
 }

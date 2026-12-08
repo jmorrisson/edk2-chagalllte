@@ -303,7 +303,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|800
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutColumn|160
   gEfiMdeModulePkgTokenSpaceGuid.PcdSetupConOutRow|42
-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|12
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|2
 
 ################################################################################
 #
