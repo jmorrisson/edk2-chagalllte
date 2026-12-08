@@ -133,6 +133,10 @@ typedef struct {
   BOOLEAN  EmmcReadValid;
   UINT32   EmmcSizeGb;
   UINT32   SdSizeGb;
+  UINT32   BattPct;
+  UINT32   BattMv;
+  INT32    BattMa;
+  BOOLEAN  BattValid;
   BOOLEAN  CoreOn[4];
   INT32    CpuHist[TEMP_HIST_LEN];
   INT32    SysHist[TEMP_HIST_LEN];
@@ -692,6 +696,213 @@ ReadVddArmMv (
   return TRUE;
 }
 
+// ============================================================================
+// MAX17050 Fuel Gauge (I2C 0x36) via Bit-Banged GPB0(3)=SDA, GPB0(4)=SCL
+// ============================================================================
+#define EXYNOS5420_GPB0_CON  0x14010060U
+#define EXYNOS5420_GPB0_DAT  0x14010064U
+#define EXYNOS5420_GPB0_PUD  0x14010068U
+#define FUEL_SDA_PIN         3U
+#define FUEL_SCL_PIN         4U
+#define MAX17050_I2C_ADDR    0x36U
+
+STATIC
+VOID
+FuelPinSet (
+  IN UINT32   Pin,
+  IN BOOLEAN  High
+  )
+{
+  UINT32  Con;
+  UINT32  Shift;
+
+  Shift = Pin * 4U;
+  Con   = MmioRead32 (EXYNOS5420_GPB0_CON) & ~(0xFU << Shift);
+  if (High) {
+    // Open-drain high: set as input (external pull-up pulls high)
+    MmioWrite32 (EXYNOS5420_GPB0_CON, Con);
+  } else {
+    // Drive low: set DAT=0 then output (0x1)
+    MmioAnd32 (EXYNOS5420_GPB0_DAT, ~(1U << Pin));
+    MmioWrite32 (EXYNOS5420_GPB0_CON, Con | (1U << Shift));
+  }
+}
+
+STATIC
+BOOLEAN
+FuelSdaRead (
+  VOID
+  )
+{
+  return ((MmioRead32 (EXYNOS5420_GPB0_DAT) >> FUEL_SDA_PIN) & 1U) != 0U;
+}
+
+STATIC
+VOID
+FuelI2cStart (
+  VOID
+  )
+{
+  FuelPinSet (FUEL_SDA_PIN, TRUE);
+  FuelPinSet (FUEL_SCL_PIN, TRUE);
+  MicroSecondDelay (5);
+  FuelPinSet (FUEL_SDA_PIN, FALSE);
+  MicroSecondDelay (5);
+  FuelPinSet (FUEL_SCL_PIN, FALSE);
+  MicroSecondDelay (5);
+}
+
+STATIC
+VOID
+FuelI2cStop (
+  VOID
+  )
+{
+  FuelPinSet (FUEL_SDA_PIN, FALSE);
+  MicroSecondDelay (5);
+  FuelPinSet (FUEL_SCL_PIN, TRUE);
+  MicroSecondDelay (5);
+  FuelPinSet (FUEL_SDA_PIN, TRUE);
+  MicroSecondDelay (5);
+}
+
+STATIC
+BOOLEAN
+FuelI2cWriteByte (
+  IN UINT8  Byte
+  )
+{
+  INT32    Bit;
+  BOOLEAN  Ack;
+
+  for (Bit = 7; Bit >= 0; Bit--) {
+    FuelPinSet (FUEL_SDA_PIN, ((Byte >> Bit) & 1U) != 0U);
+    MicroSecondDelay (3);
+    FuelPinSet (FUEL_SCL_PIN, TRUE);
+    MicroSecondDelay (5);
+    FuelPinSet (FUEL_SCL_PIN, FALSE);
+    MicroSecondDelay (3);
+  }
+
+  FuelPinSet (FUEL_SDA_PIN, TRUE);
+  MicroSecondDelay (3);
+  FuelPinSet (FUEL_SCL_PIN, TRUE);
+  MicroSecondDelay (5);
+  Ack = !FuelSdaRead ();
+  FuelPinSet (FUEL_SCL_PIN, FALSE);
+  MicroSecondDelay (3);
+  return Ack;
+}
+
+STATIC
+UINT8
+FuelI2cReadByte (
+  IN BOOLEAN  SendAck
+  )
+{
+  INT32  Bit;
+  UINT8  Val;
+
+  Val = 0;
+  FuelPinSet (FUEL_SDA_PIN, TRUE);
+  for (Bit = 7; Bit >= 0; Bit--) {
+    MicroSecondDelay (3);
+    FuelPinSet (FUEL_SCL_PIN, TRUE);
+    MicroSecondDelay (5);
+    if (FuelSdaRead ()) {
+      Val |= (UINT8)(1U << Bit);
+    }
+
+    FuelPinSet (FUEL_SCL_PIN, FALSE);
+    MicroSecondDelay (3);
+  }
+
+  FuelPinSet (FUEL_SDA_PIN, !SendAck);
+  MicroSecondDelay (3);
+  FuelPinSet (FUEL_SCL_PIN, TRUE);
+  MicroSecondDelay (5);
+  FuelPinSet (FUEL_SCL_PIN, FALSE);
+  MicroSecondDelay (3);
+  FuelPinSet (FUEL_SDA_PIN, TRUE);
+  return Val;
+}
+
+STATIC
+BOOLEAN
+Max17050ReadReg16 (
+  IN  UINT8   Reg,
+  OUT UINT16  *OutVal
+  )
+{
+  UINT8  Lo;
+  UINT8  Hi;
+
+  // Disable internal pull-up/down on GPB0(3),(4) (external pull-ups present)
+  MmioAnd32 (EXYNOS5420_GPB0_PUD, ~((0x3U << (FUEL_SDA_PIN * 2U)) | (0x3U << (FUEL_SCL_PIN * 2U))));
+
+  FuelI2cStart ();
+  if (!FuelI2cWriteByte ((UINT8)(MAX17050_I2C_ADDR << 1))) {
+    FuelI2cStop ();
+    return FALSE;
+  }
+
+  if (!FuelI2cWriteByte (Reg)) {
+    FuelI2cStop ();
+    return FALSE;
+  }
+
+  FuelI2cStart ();
+  if (!FuelI2cWriteByte ((UINT8)((MAX17050_I2C_ADDR << 1) | 1U))) {
+    FuelI2cStop ();
+    return FALSE;
+  }
+
+  Lo = FuelI2cReadByte (TRUE);
+  Hi = FuelI2cReadByte (FALSE);
+  FuelI2cStop ();
+
+  *OutVal = (UINT16)Lo | ((UINT16)Hi << 8);
+  return TRUE;
+}
+
+STATIC
+BOOLEAN
+ReadBatteryStatus (
+  OUT UINT32  *OutPct,
+  OUT UINT32  *OutMv,
+  OUT INT32   *OutMa
+  )
+{
+  UINT16  SocRaw;
+  UINT16  VcellRaw;
+  UINT16  CurrRaw;
+  UINT32  Pct;
+
+  if (!Max17050ReadReg16 (0x06U, &SocRaw)) {
+    return FALSE;
+  }
+
+  if (!Max17050ReadReg16 (0x09U, &VcellRaw)) {
+    return FALSE;
+  }
+
+  if (!Max17050ReadReg16 (0x0AU, &CurrRaw)) {
+    CurrRaw = 0;
+  }
+
+  Pct = (UINT32)(SocRaw >> 8);
+  if (Pct > 100U) {
+    Pct = 100U;
+  }
+
+  *OutPct = Pct;
+  // MAX17050 VCELL: 0.078125 mV/LSB (625 / 8000 mV)
+  *OutMv = ((UINT32)VcellRaw * 625U) / 8000U;
+  // MAX17050 Current (10 mOhm sense): 0.15625 mA/LSB
+  *OutMa = ((INT32)(INT16)CurrRaw * 15625) / 100000;
+  return TRUE;
+}
+
 STATIC
 VOID
 TmuEnableAll (
@@ -868,7 +1079,8 @@ SampleTelemetry (
   Bpll      = MmioRead32 (BPLL_CON0);
   T->MemMhz = PllMhz (Bpll);
 
-  T->VddValid = ReadVddArmMv (&T->VddArmMv);
+  T->VddValid  = ReadVddArmMv (&T->VddArmMv);
+  T->BattValid = ReadBatteryStatus (&T->BattPct, &T->BattMv, &T->BattMa);
 
   MaxCpu          = -100;
   T->CpuTempValid = FALSE;
@@ -1103,6 +1315,35 @@ RenderDashboard (
   }
 
   DrawText (C, (INT32)C->Width - 220, 22, Buf, COL_TEXT_PRI, 1);
+
+  // Battery status pill in header bar (left of clock/badge)
+  if (T->BattValid) {
+    UINT32  BatCol;
+    INT32   Bx;
+    INT32   FillW;
+    CHAR8   BatBuf[32];
+
+    Bx     = (INT32)C->Width - 404;
+    BatCol = (T->BattMa > 0) ? COL_CYAN : ((T->BattPct <= 20U) ? COL_RED : ((T->BattPct <= 40U) ? COL_YELLOW : COL_GREEN));
+    // Mini battery icon
+    DrawRectOutline (C, Bx, 26, 30, 16, BatCol);
+    FillRect (C, Bx + 30, 30, 3, 8, BatCol);
+    FillW = (INT32)((26 * (INT32)T->BattPct) / 100);
+    if (FillW > 0) {
+      FillRect (C, Bx + 2, 28, FillW, 12, BatCol);
+    }
+
+    AsciiSPrint (
+      BatBuf,
+      sizeof (BatBuf),
+      "%u%% %u.%02uV %a",
+      T->BattPct,
+      T->BattMv / 1000U,
+      (T->BattMv % 1000U) / 10U,
+      (T->BattMa > 0) ? "CHG" : "BAT"
+      );
+    DrawText (C, Bx + 40, 30, BatBuf, BatCol, 1);
+  }
   FillRect (C, (INT32)C->Width - 220, 42, 196, 22, COL_ORANGE_DARK);
   DrawRectOutline (C, (INT32)C->Width - 220, 42, 196, 22, COL_ORANGE);
   DrawText (C, (INT32)C->Width - 208, 49, "QUAD-CORE CORTEX-A15", COL_ORANGE_HI, 1);
@@ -1195,6 +1436,23 @@ RenderDashboard (
   }
 
   DrawText (C, 28, 458, Buf, COL_GREEN, 1);
+
+  DrawText (C, 182, 444, "BATTERY (MAX17050)", COL_TEXT_SEC, 1);
+  if (T->BattValid) {
+    UINT32  BatCol = (T->BattMa > 0) ? COL_CYAN : ((T->BattPct <= 20U) ? COL_RED : ((T->BattPct <= 40U) ? COL_YELLOW : COL_GREEN));
+    AsciiSPrint (
+      Buf,
+      sizeof (Buf),
+      "%u%% %u.%02uV %a",
+      T->BattPct,
+      T->BattMv / 1000U,
+      (T->BattMv % 1000U) / 10U,
+      (T->BattMa > 0) ? "CHG" : "DIS"
+      );
+    DrawText (C, 182, 458, Buf, BatCol, 1);
+  } else {
+    DrawText (C, 182, 458, "N/A", COL_TEXT_SEC, 1);
+  }
 
   DrawText (C, 28, 480, "MEMORY FREQUENCY (LPDDR3)", COL_TEXT_SEC, 1);
   if (T->MemMhz > 0U) {

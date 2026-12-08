@@ -136,6 +136,7 @@ python3 scripts/extract_logs.py --out logs/capture
 ---
 
 ## Credits & References
+- Special thanks to [@ntdev](https://github.com/ntdevlabs), [sonic011gamer](https://github.com/sonic011gamer), and [J0sh1x](https://github.com/J0SH1X)
 - [Tianocore EDK2](https://github.com/tianocore/edk2) (`edk2-stable202408`)
 - Exynos 5420 / `chagalllte` open-source kernel & board definitions for verified GPIO, PMIC (`S2MPS11`), FIMD1, and Synaptics RMI4 wiring
 
